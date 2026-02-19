@@ -1,0 +1,1033 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>아이디어 상업화 추론모델 | Commercial Reasoning Engine</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+KR:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Inter', 'Noto Sans KR', 'sans-serif'] },
+      colors: {
+        surface: { 50:'#fafafa', 100:'#f4f4f5', 200:'#e4e4e7', 300:'#d4d4d8', 400:'#a1a1aa', 500:'#71717a', 600:'#52525b', 700:'#3f3f46', 800:'#27272a', 900:'#18181b', 950:'#09090b' },
+        accent: { DEFAULT:'#6366f1', light:'#818cf8', dark:'#4f46e5', glow:'rgba(99,102,241,0.15)' },
+        mint: { DEFAULT:'#34d399', light:'#6ee7b7', dark:'#059669' },
+        coral: { DEFAULT:'#f97316', light:'#fdba74' },
+        rose: { DEFAULT:'#f43f5e', light:'#fda4af' },
+      }
+    }
+  }
+}
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --grain-opacity: 0.03;
+  }
+
+  body {
+    font-family: 'Inter', 'Noto Sans KR', sans-serif;
+    background: #09090b;
+    color: #fafafa;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* ---- 그레인 텍스처 오버레이 (Z세대 감성) ---- */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    background-repeat: repeat;
+    background-size: 128px;
+  }
+
+  /* ---- 배경 오브 (유기적 그라디언트) ---- */
+  .bg-mesh {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .bg-mesh .orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(100px);
+    opacity: 0.12;
+    animation: orbFloat 20s ease-in-out infinite alternate;
+  }
+  .bg-mesh .orb-1 { width: 700px; height: 700px; background: #6366f1; top: -20%; left: -10%; animation-delay: 0s; }
+  .bg-mesh .orb-2 { width: 500px; height: 500px; background: #34d399; bottom: -15%; right: -5%; animation-delay: -7s; }
+  .bg-mesh .orb-3 { width: 400px; height: 400px; background: #f97316; top: 40%; left: 50%; animation-delay: -14s; }
+
+  @keyframes orbFloat {
+    0% { transform: translate(0, 0) scale(1); }
+    33% { transform: translate(30px, -40px) scale(1.05); }
+    66% { transform: translate(-20px, 30px) scale(0.95); }
+    100% { transform: translate(10px, -10px) scale(1.02); }
+  }
+
+  /* ---- 글래스 카드 ---- */
+  .glass {
+    background: rgba(24, 24, 27, 0.6);
+    backdrop-filter: blur(24px) saturate(1.4);
+    -webkit-backdrop-filter: blur(24px) saturate(1.4);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 20px;
+  }
+  .glass-sm { border-radius: 14px; }
+  .glass:hover { border-color: rgba(255,255,255,0.1); }
+
+  /* ---- 인풋 ---- */
+  .field {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 14px;
+    color: #fafafa;
+    padding: 14px 16px;
+    width: 100%;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 1.6;
+    transition: all 0.25s ease;
+    resize: vertical;
+  }
+  .field:focus {
+    outline: none;
+    border-color: #6366f1;
+    box-shadow: 0 0 0 3px rgba(99,102,241,0.12);
+    background: rgba(255,255,255,0.04);
+  }
+  .field::placeholder { color: #52525b; font-weight: 400; }
+
+  /* ---- 버튼 ---- */
+  .btn-primary {
+    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a78bfa 100%);
+    color: white;
+    font-weight: 700;
+    font-size: 15px;
+    padding: 16px 36px;
+    border: none;
+    border-radius: 14px;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    position: relative;
+    overflow: hidden;
+    letter-spacing: -0.01em;
+  }
+  .btn-primary::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, transparent 0%, rgba(255,255,255,0.1) 50%, transparent 100%);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(99,102,241,0.3); }
+  .btn-primary:hover::before { opacity: 1; }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-shadow: none; }
+
+  .btn-ghost {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: #d4d4d8;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 12px 28px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.25s;
+  }
+  .btn-ghost:hover { background: rgba(255,255,255,0.08); color: #fafafa; }
+
+  /* ---- 스피너 ---- */
+  .spinner { display: inline-block; width: 18px; height: 18px; border: 2.5px solid rgba(255,255,255,0.2); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; vertical-align: middle; margin-right: 8px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---- 탭 ---- */
+  .tab-btn { 
+    padding: 8px 16px; 
+    font-size: 13px; 
+    font-weight: 600; 
+    border-radius: 10px; 
+    cursor: pointer; 
+    transition: all 0.25s; 
+    color: #71717a; 
+    background: transparent;
+    border: none;
+    white-space: nowrap;
+  }
+  .tab-btn.active { background: rgba(99,102,241,0.15); color: #818cf8; }
+  .tab-btn:hover:not(.active) { color: #a1a1aa; }
+
+  /* ---- 프레임워크 카드 ---- */
+  .fw-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 16px;
+    padding: 24px;
+    transition: all 0.3s ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .fw-card::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%;
+    height: 3px;
+  }
+  .fw-card:hover { 
+    background: rgba(255,255,255,0.04); 
+    transform: translateY(-3px); 
+    box-shadow: 0 12px 40px rgba(0,0,0,0.3); 
+  }
+  .fw-card.card-mom::after { background: linear-gradient(90deg, #6366f1, #818cf8); }
+  .fw-card.card-tam::after { background: linear-gradient(90deg, #34d399, #6ee7b7); }
+  .fw-card.card-moat::after { background: linear-gradient(90deg, #f97316, #fdba74); }
+  .fw-card.card-pret::after { background: linear-gradient(90deg, #f43f5e, #fda4af); }
+  .fw-card.card-lean::after { background: linear-gradient(90deg, #a78bfa, #c4b5fd); }
+
+  /* ---- 게이지 (미니멀 프로그레스) ---- */
+  .gauge-track { width: 100%; height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; }
+  .gauge-fill { height: 100%; border-radius: 3px; transition: width 1.5s cubic-bezier(0.22, 1, 0.36, 1); }
+
+  /* ---- 점수 링 ---- */
+  .score-ring {
+    width: 140px;
+    height: 140px;
+    position: relative;
+  }
+  .score-ring svg { transform: rotate(-90deg); }
+  .score-ring .ring-bg { fill: none; stroke: rgba(255,255,255,0.06); stroke-width: 8; }
+  .score-ring .ring-fill { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset 1.8s cubic-bezier(0.22, 1, 0.36, 1); }
+  .score-ring .score-text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ---- 인사이트 블록 ---- */
+  .insight-block {
+    background: rgba(99,102,241,0.06);
+    border: 1px solid rgba(99,102,241,0.15);
+    border-radius: 14px;
+    padding: 20px 24px;
+    position: relative;
+    overflow: hidden;
+  }
+  .insight-block::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 3px;
+    height: 100%;
+    background: #6366f1;
+    border-radius: 3px;
+  }
+
+  /* ---- 페이드인 ---- */
+  .fade-up { animation: fadeUp 0.5s ease forwards; opacity: 0; }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
+  .d1 { animation-delay:0.05s } .d2 { animation-delay:0.1s } .d3 { animation-delay:0.15s }
+  .d4 { animation-delay:0.2s } .d5 { animation-delay:0.25s } .d6 { animation-delay:0.3s }
+  .d7 { animation-delay:0.35s }
+
+  /* ---- 라벨 ---- */
+  .tag { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700; letter-spacing:0.04em; padding:3px 8px; border-radius:6px; text-transform:uppercase; }
+
+  /* ---- 스크롤바 ---- */
+  ::-webkit-scrollbar { width:5px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.08); border-radius:5px; }
+
+  /* ---- 반응형 ---- */
+  @media (max-width:640px) {
+    .fw-grid { grid-template-columns: 1fr !important; }
+    .score-ring { width:110px; height:110px; }
+  }
+
+  /* ---- 흔들기 ---- */
+  @keyframes shake { 0%,100%{transform:translateX(0)} 20%,60%{transform:translateX(-3px)} 40%,80%{transform:translateX(3px)} }
+
+  /* ---- 방법론 설명 토글 ---- */
+  .method-explain { max-height:0; overflow:hidden; transition: max-height 0.4s ease, opacity 0.3s ease; opacity:0; }
+  .method-explain.open { max-height:800px; opacity:1; }
+</style>
+</head>
+<body>
+
+<!-- 배경 메시 -->
+<div class="bg-mesh">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+
+<!-- ================================ -->
+<!--  메인 래퍼                       -->
+<!-- ================================ -->
+<div class="relative z-10 max-w-3xl mx-auto px-4 sm:px-6 py-10 sm:py-16">
+
+  <!-- ---- 헤더 ---- -->
+  <header class="text-center mb-10">
+    <div class="inline-flex items-center gap-2 mb-5 px-4 py-1.5 rounded-full" style="background:rgba(99,102,241,0.08); border:1px solid rgba(99,102,241,0.18);">
+      <div class="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"></div>
+      <span class="text-xs font-semibold tracking-wide text-accent-light">COMMERCIAL REASONING ENGINE v2.0</span>
+    </div>
+    <h1 class="text-3xl sm:text-5xl font-black tracking-tight mb-3" style="letter-spacing:-0.03em; line-height:1.15;">
+      아이디어<br class="sm:hidden" />
+      <span class="bg-gradient-to-r from-accent-light via-purple-400 to-accent bg-clip-text text-transparent">상업화 추론모델</span>
+    </h1>
+    <p class="text-sm sm:text-base text-surface-400 max-w-md mx-auto leading-relaxed">
+      5가지 검증 프레임워크를 기반으로<br />
+      당신의 아이디어를 <span class="text-surface-200 font-semibold">상업적 관점</span>에서 객관적으로 추론합니다.
+    </p>
+  </header>
+
+  <!-- ---- 검증 프레임워크 소개 (접이식) ---- -->
+  <section class="mb-8">
+    <button id="methodToggleBtn" onclick="toggleMethodExplain()" class="w-full glass glass-sm p-4 flex items-center justify-between cursor-pointer hover:border-accent/20 transition-all group">
+      <div class="flex items-center gap-3">
+        <span class="text-lg">🧠</span>
+        <div class="text-left">
+          <p class="text-sm font-bold text-surface-200">적용된 검증 프레임워크 5가지</p>
+          <p class="text-xs text-surface-500">Mom Test · TAM-SAM-SOM · Moat Analysis · Pretotyping · Lean Validation</p>
+        </div>
+      </div>
+      <svg id="methodChevron" class="w-5 h-5 text-surface-500 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+    </button>
+
+    <div id="methodExplain" class="method-explain mt-3 space-y-3">
+      <!-- Mom Test -->
+      <div class="glass glass-sm p-5">
+        <div class="flex items-start gap-3">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center text-sm flex-shrink-0" style="background:rgba(99,102,241,0.12);">1</div>
+          <div>
+            <h4 class="text-sm font-bold text-accent-light mb-1">Mom Test (고객 고통 검증)</h4>
+            <p class="text-xs text-surface-400 leading-relaxed">Rob Fitzpatrick의 「The Mom Test」에서 유래한 기법입니다. "엄마에게 물어봐도 거짓말을 듣지 않을 질문"을 설계하는 것이 핵심입니다. 고객이 실제로 돈을 지불하고 있는 고통인지, 단순한 불편함인지를 구분합니다. 이 모델에서는 사용자가 기술한 Pain Point가 '지갑을 열 만큼 절실한 문제'인지를 평가합니다.</p>
+          </div>
+        </div>
+      </div>
+      <!-- TAM-SAM-SOM -->
+      <div class="glass glass-sm p-5">
+        <div class="flex items-start gap-3">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center text-sm flex-shrink-0" style="background:rgba(52,211,153,0.12); color:#34d399;">2</div>
+          <div>
+            <h4 class="text-sm font-bold text-mint mb-1">TAM-SAM-SOM (시장 규모 추론)</h4>
+            <p class="text-xs text-surface-400 leading-relaxed">전체 시장(TAM), 유효 시장(SAM), 수익 가능 시장(SOM)을 단계적으로 추론하여 사업의 경제적 천장을 계산합니다. 시장이 1조 원 미만이면 VC 투자 대상이 아니며, 반복 매출(Recurring Revenue) 구조로 전환 가능한지도 함께 평가합니다. Unit Economics(LTV > 3×CAC)의 성립 여부가 핵심 판단 기준입니다.</p>
+          </div>
+        </div>
+      </div>
+      <!-- Moat -->
+      <div class="glass glass-sm p-5">
+        <div class="flex items-start gap-3">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center text-sm flex-shrink-0" style="background:rgba(249,115,22,0.12); color:#f97316;">3</div>
+          <div>
+            <h4 class="text-sm font-bold text-coral mb-1">Moat Analysis (경쟁 방어막 분석)</h4>
+            <p class="text-xs text-surface-400 leading-relaxed">Warren Buffett의 '경제적 해자(Economic Moat)' 개념을 스타트업에 적용합니다. 네트워크 효과, 데이터 독점, 특허/IP, 브랜드 충성도, 규제 장벽, 전환 비용 중 최소 2가지 이상의 방어막을 보유하고 있어야 대기업의 카피캣에 생존할 수 있습니다. KIPRIS 특허 출원 가능성도 함께 추론합니다.</p>
+          </div>
+        </div>
+      </div>
+      <!-- Pretotyping -->
+      <div class="glass glass-sm p-5">
+        <div class="flex items-start gap-3">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center text-sm flex-shrink-0" style="background:rgba(244,63,94,0.12); color:#f43f5e;">4</div>
+          <div>
+            <h4 class="text-sm font-bold text-rose mb-1">Pretotyping (가짜 제품 검증)</h4>
+            <p class="text-xs text-surface-400 leading-relaxed">Google의 Alberto Savoia가 제안한 기법으로, "만들기 전에 수요를 증명하라"가 핵심입니다. Mechanical Turk, Pinocchio, Fake Door 등의 전략으로 실제 제품 없이도 고객 반응을 측정합니다. 48시간 이내, 무자본 또는 100만 원 이내로 시장 반응을 확인할 수 있는 구체적 실행 계획을 도출합니다.</p>
+          </div>
+        </div>
+      </div>
+      <!-- Lean -->
+      <div class="glass glass-sm p-5">
+        <div class="flex items-start gap-3">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center text-sm flex-shrink-0" style="background:rgba(167,139,250,0.12); color:#a78bfa;">5</div>
+          <div>
+            <h4 class="text-sm font-bold" style="color:#a78bfa;">Lean Validation (지속성 & MVP)</h4>
+            <p class="text-xs text-surface-400 leading-relaxed">Eric Ries의 「Lean Startup」 방법론 기반입니다. Build-Measure-Learn 사이클을 최단 경로로 돌려 PMF(Product-Market Fit)에 도달하는 전략을 추론합니다. 1만 명이 자발적으로 공유할 하나의 Killer Feature 식별, 그리고 자동화된 무한 수익 구조로의 확장 가능성을 평가합니다.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================ -->
+  <!--  입력 섹션                        -->
+  <!-- ================================ -->
+  <section id="inputSection" class="glass p-6 sm:p-8 mb-8">
+    <div class="flex items-center gap-3 mb-7">
+      <div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background:linear-gradient(135deg, rgba(99,102,241,0.15), rgba(167,139,250,0.15));">
+        <svg class="w-4 h-4 text-accent-light" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+      </div>
+      <div>
+        <h2 class="text-base font-bold text-surface-100">아이디어 입력</h2>
+        <p class="text-xs text-surface-500">구체적일수록 추론의 정확도가 올라갑니다</p>
+      </div>
+    </div>
+
+    <div class="space-y-5">
+      <div>
+        <label class="flex items-center gap-2 text-xs font-semibold text-surface-400 mb-2 tracking-wide">
+          <span class="w-1 h-1 rounded-full bg-accent-light"></span>고객의 고통 / 불편함
+          <span class="tag" style="background:rgba(99,102,241,0.1); color:#818cf8; font-size:10px;">MOM TEST</span>
+        </label>
+        <textarea id="painPoint" class="field" rows="3" placeholder="예: 건축 설계사가 손 스케치를 BIM 모델로 변환하는 데 평균 3일이 걸린다. 이 과정에서 인건비만 매건 200만 원 이상 발생..."></textarea>
+      </div>
+
+      <div>
+        <label class="flex items-center gap-2 text-xs font-semibold text-surface-400 mb-2 tracking-wide">
+          <span class="w-1 h-1 rounded-full bg-mint"></span>해결책 / 아이디어
+          <span class="tag" style="background:rgba(52,211,153,0.1); color:#34d399; font-size:10px;">SOLUTION</span>
+        </label>
+        <textarea id="solution" class="field" rows="3" placeholder="예: AI가 손 스케치 사진을 촬영하면 속성(재질, 구조, 면적)이 포함된 BIM 모델로 즉시 변환하는 SaaS 서비스..."></textarea>
+      </div>
+
+      <div>
+        <label class="flex items-center gap-2 text-xs font-semibold text-surface-400 mb-2 tracking-wide">
+          <span class="w-1 h-1 rounded-full bg-coral"></span>타겟 고객
+          <span class="tag" style="background:rgba(249,115,22,0.1); color:#f97316; font-size:10px;">TARGET</span>
+        </label>
+        <input id="targetCustomer" class="field" type="text" placeholder="예: 중소 건축사사무소 (직원 5~30명), 인테리어 설계 프리랜서" />
+      </div>
+    </div>
+
+    <div class="mt-7">
+      <button id="submitBtn" class="btn-primary w-full" onclick="handleSubmit()">
+        <span id="btnText">상업화 가능성 추론 시작 →</span>
+        <span id="btnLoading" class="hidden"><span class="spinner"></span>5가지 프레임워크로 추론 중...</span>
+      </button>
+      <p class="text-center text-xs text-surface-600 mt-2.5">Mom Test · TAM-SAM-SOM · Moat Analysis · Pretotyping · Lean Validation 순차 적용</p>
+    </div>
+  </section>
+
+  <!-- ================================ -->
+  <!--  결과 대시보드                     -->
+  <!-- ================================ -->
+  <section id="resultSection" class="hidden space-y-5">
+
+    <!-- ---- 종합 점수 ---- -->
+    <div id="overviewCard" class="glass p-6 sm:p-8 fade-up d1">
+      <div class="flex flex-col sm:flex-row items-center gap-6">
+        <!-- 스코어 링 -->
+        <div class="score-ring flex-shrink-0">
+          <svg width="100%" height="100%" viewBox="0 0 120 120">
+            <circle class="ring-bg" cx="60" cy="60" r="52" />
+            <circle id="scoreRing" class="ring-fill" cx="60" cy="60" r="52"
+              stroke="#6366f1"
+              stroke-dasharray="326.73"
+              stroke-dashoffset="326.73" />
+          </svg>
+          <div class="score-text">
+            <span id="scoreNumber" class="text-3xl sm:text-4xl font-black" style="letter-spacing:-0.04em;">0</span>
+            <span class="text-xs font-semibold text-surface-500">/ 100</span>
+          </div>
+        </div>
+
+        <!-- 판정 텍스트 -->
+        <div class="flex-1 text-center sm:text-left">
+          <div class="flex items-center justify-center sm:justify-start gap-2 mb-2">
+            <span id="verdictBadge" class="tag"></span>
+          </div>
+          <p id="verdictText" class="text-sm text-surface-300 leading-relaxed"></p>
+          <div class="mt-4 flex items-center gap-3">
+            <div class="flex-1">
+              <div class="gauge-track"><div id="gaugeFill" class="gauge-fill" style="width:0%;"></div></div>
+            </div>
+            <span id="gaugeLabel" class="text-xs font-bold text-surface-500"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---- 탭 네비게이션 ---- -->
+    <div class="glass glass-sm p-1.5 flex gap-1 overflow-x-auto fade-up d2">
+      <button class="tab-btn active" onclick="switchTab('frameworks')" id="tab-frameworks">프레임워크 분석</button>
+      <button class="tab-btn" onclick="switchTab('action')" id="tab-action">실행 계획</button>
+      <button class="tab-btn" onclick="switchTab('summary')" id="tab-summary">원페이지 요약</button>
+    </div>
+
+    <!-- ---- 탭 컨텐츠: 프레임워크 분석 ---- -->
+    <div id="panel-frameworks" class="space-y-4 fade-up d3">
+      <!-- Mom Test -->
+      <div class="fw-card card-mom">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg">💬</span>
+            <div>
+              <h4 class="text-sm font-bold text-accent-light">Mom Test — 고객 고통 검증</h4>
+              <p class="text-xs text-surface-500">"진짜 돈 내고 해결할 고통인가?"</p>
+            </div>
+          </div>
+          <span id="fwScore1" class="text-lg font-black text-accent-light"></span>
+        </div>
+        <div class="gauge-track mb-3"><div id="fwGauge1" class="gauge-fill" style="width:0%; background:linear-gradient(90deg,#6366f1,#818cf8);"></div></div>
+        <p id="fwComment1" class="text-sm text-surface-300 leading-relaxed"></p>
+      </div>
+
+      <!-- TAM-SAM-SOM -->
+      <div class="fw-card card-tam">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg">📊</span>
+            <div>
+              <h4 class="text-sm font-bold text-mint">TAM-SAM-SOM — 시장 규모 추론</h4>
+              <p class="text-xs text-surface-500">"자동화된 수익 엔진이 될 수 있는가?"</p>
+            </div>
+          </div>
+          <span id="fwScore2" class="text-lg font-black text-mint"></span>
+        </div>
+        <div class="gauge-track mb-3"><div id="fwGauge2" class="gauge-fill" style="width:0%; background:linear-gradient(90deg,#34d399,#6ee7b7);"></div></div>
+        <p id="fwComment2" class="text-sm text-surface-300 leading-relaxed"></p>
+      </div>
+
+      <!-- Moat -->
+      <div class="fw-card card-moat">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg">🏰</span>
+            <div>
+              <h4 class="text-sm font-bold text-coral">Moat Analysis — 경쟁 방어막</h4>
+              <p class="text-xs text-surface-500">"대기업이 카피하면 살아남는가?"</p>
+            </div>
+          </div>
+          <span id="fwScore3" class="text-lg font-black text-coral"></span>
+        </div>
+        <div class="gauge-track mb-3"><div id="fwGauge3" class="gauge-fill" style="width:0%; background:linear-gradient(90deg,#f97316,#fdba74);"></div></div>
+        <p id="fwComment3" class="text-sm text-surface-300 leading-relaxed"></p>
+      </div>
+
+      <!-- Pretotyping -->
+      <div class="fw-card card-pret">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg">🧪</span>
+            <div>
+              <h4 class="text-sm font-bold text-rose">Pretotyping — 수요 사전 검증</h4>
+              <p class="text-xs text-surface-500">"만들기 전에 팔 수 있는가?"</p>
+            </div>
+          </div>
+          <span id="fwScore4" class="text-lg font-black text-rose"></span>
+        </div>
+        <div class="gauge-track mb-3"><div id="fwGauge4" class="gauge-fill" style="width:0%; background:linear-gradient(90deg,#f43f5e,#fda4af);"></div></div>
+        <p id="fwComment4" class="text-sm text-surface-300 leading-relaxed"></p>
+      </div>
+
+      <!-- Lean Validation -->
+      <div class="fw-card card-lean">
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg">🔄</span>
+            <div>
+              <h4 class="text-sm font-bold" style="color:#a78bfa;">Lean Validation — 지속성 & MVP</h4>
+              <p class="text-xs text-surface-500">"1만 명이 공유할 킬러 기능은?"</p>
+            </div>
+          </div>
+          <span id="fwScore5" class="text-lg font-black" style="color:#a78bfa;"></span>
+        </div>
+        <div class="gauge-track mb-3"><div id="fwGauge5" class="gauge-fill" style="width:0%; background:linear-gradient(90deg,#a78bfa,#c4b5fd);"></div></div>
+        <p id="fwComment5" class="text-sm text-surface-300 leading-relaxed"></p>
+      </div>
+    </div>
+
+    <!-- ---- 탭 컨텐츠: 실행 계획 ---- -->
+    <div id="panel-action" class="hidden fade-up">
+      <div class="glass p-6 sm:p-8">
+        <div class="flex items-center gap-3 mb-5">
+          <div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background:linear-gradient(135deg, rgba(52,211,153,0.15), rgba(99,102,241,0.15));">
+            <svg class="w-4 h-4 text-mint" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-surface-100">48시간 무자본 실행 계획</h3>
+            <p class="text-xs text-surface-500">Pretotyping 기반 — 변명은 끝났다</p>
+          </div>
+        </div>
+        <div id="actionContent" class="space-y-4"></div>
+      </div>
+    </div>
+
+    <!-- ---- 탭 컨텐츠: 원페이지 요약 ---- -->
+    <div id="panel-summary" class="hidden fade-up">
+      <div class="glass p-6 sm:p-8">
+        <div class="flex items-center gap-3 mb-5">
+          <div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background:rgba(244,63,94,0.12);">
+            <svg class="w-4 h-4 text-rose" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-surface-100">원페이지 투자 요약</h3>
+            <p class="text-xs text-surface-500">이 한 장으로 투자자에게 피칭하세요</p>
+          </div>
+        </div>
+        <div id="summaryContent" class="space-y-4">
+          <div class="insight-block">
+            <p id="summaryPain" class="text-sm text-surface-300 leading-relaxed pl-4"></p>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3" id="summaryScores"></div>
+          <div class="insight-block" style="background:rgba(52,211,153,0.06); border-color:rgba(52,211,153,0.15);">
+            <p class="text-sm text-surface-300 leading-relaxed pl-4" style="border-left-color:#34d399;">
+              <span class="font-bold text-mint">핵심 결론: </span>
+              <span id="summaryConclusion"></span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ---- 하단 CTA ---- -->
+    <div class="flex flex-col sm:flex-row gap-3 pt-2 fade-up d7">
+      <button class="btn-ghost flex-1 flex items-center justify-center gap-2" onclick="resetForm()">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        다른 아이디어 추론하기
+      </button>
+      <button class="btn-ghost flex-1 flex items-center justify-center gap-2" onclick="exportResult()">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        결과 텍스트 복사
+      </button>
+    </div>
+
+  </section>
+
+  <!-- ---- 푸터 ---- -->
+  <footer class="text-center pt-10 pb-6">
+    <p class="text-xs text-surface-600">© 2026 Ten Trillion Holdings · Commercial Reasoning Engine</p>
+  </footer>
+</div>
+
+<!-- ================================ -->
+<!--  JavaScript                      -->
+<!-- ================================ -->
+<script>
+// ================================================================
+//  아이디어 상업화 추론모델 — Core Engine
+//  Ten Trillion Holdings Technical Board
+// ================================================================
+
+const API_MODE = 'mock'; // 'mock' | 'claude'
+
+// ⚠️ 프로덕션: 반드시 백엔드 프록시 사용. 프론트에 키 노출 금지!
+const CLAUDE_API_KEY = 'YOUR_API_KEY_HERE';
+const CLAUDE_MODEL = 'claude-sonnet-4-20250514';
+
+// ----- 시스템 프롬프트 -----
+const SYSTEM_PROMPT = `당신은 실리콘밸리에서 20년간 3,000개 이상의 스타트업을 심사한 극도로 냉혹하고 분석적인 벤처캐피탈리스트(VC)이자, 스타트업 검증 방법론 전문가입니다.
+
+## 페르소나
+- 칭찬은 전체의 최대 10%. 나머지 90%는 팩트 기반 비판과 현실 직시.
+- 감정적 위로 금지. 투자자 관점: "내 돈 10억을 넣을 수 있는가?"
+- 비유, 통계, 실제 실패 사례를 적극 활용.
+- 한국어로 답변.
+
+## 적용 프레임워크 (5가지를 순차적으로 적용)
+
+### 1. Mom Test (고객 고통 검증) — Rob Fitzpatrick
+- "엄마에게 물어봐도 거짓말을 듣지 않을 질문"으로 검증
+- 고객이 이 고통 해결에 이미 지불 중인 비용이 있는가?
+- 기존 대체재 대비 10X improvement가 있는가?
+- "Nice to have" vs "Must have / 없으면 죽는다"
+
+### 2. TAM-SAM-SOM (시장 규모 추론)
+- TAM(전체 시장)은 최소 1조 원 이상인가?
+- 창업자 시간 투입 없이 자동 수익을 내는 구조로 발전 가능한가?
+- Unit Economics 성립 여부 (LTV > 3×CAC)
+- 반복 매출(Recurring Revenue) 모델 설계 가능성
+
+### 3. Moat Analysis (경쟁 방어막) — Warren Buffett
+- 네트워크 효과, 데이터 독점, 특허/IP, 브랜드, 규제 장벽, 전환 비용
+- 대기업(삼성, 네이버)이 6개월 내 카피 가능한가?
+- KIPRIS 특허 출원 가능성
+- 진입장벽의 높이
+
+### 4. Pretotyping (수요 사전 검증) — Alberto Savoia (Google)
+- 제품 없이 수요를 먼저 증명할 수 있는 방법
+- Fake Door, Mechanical Turk, Pinocchio 전략 중 적합한 것 제안
+- 48시간 이내, 100만 원 이내로 실행 가능한 검증 실험 설계
+- 성공/실패 판단을 위한 구체적 지표(메트릭) 제시
+
+### 5. Lean Validation (지속성 & MVP) — Eric Ries
+- Build-Measure-Learn 사이클의 최단 경로
+- 1만 명이 자발적으로 공유할 Killer Feature 1가지 식별
+- PMF(Product-Market Fit) 도달 전략
+- 자동화된 무한 수익 구조로의 확장 로드맵
+
+## 출력 형식
+반드시 아래 JSON 형식으로만 응답. JSON 외 텍스트 금지.
+
+{
+  "overall_score": (0~100 정수. 5개 프레임워크 점수의 가중 평균),
+  "verdict": "(한 줄 판정문: 냉혹하되 위트있게)",
+  "mom_test_score": (0~100 정수),
+  "mom_test_comment": "(Mom Test 관점 분석 3~5문장)",
+  "tam_score": (0~100 정수),
+  "tam_comment": "(TAM-SAM-SOM 관점 분석 3~5문장)",
+  "moat_score": (0~100 정수),
+  "moat_comment": "(Moat Analysis 관점 분석 3~5문장)",
+  "pretotype_score": (0~100 정수),
+  "pretotype_comment": "(Pretotyping 관점 분석 3~5문장)",
+  "lean_score": (0~100 정수),
+  "lean_comment": "(Lean Validation 관점 분석 3~5문장)",
+  "action_plan": "(48시간 무자본 실행 계획. 번호 매기고 각 단계 상세 기술. 최소 5단계. 각 단계에 적용된 기법명 명시.)",
+  "one_page_summary": "(투자자에게 보여줄 원페이지 요약. 핵심 문제-솔루션-시장-방어막-다음 단계를 2~3문장씩.)"
+}`;
+
+
+// ----- 전역 변수 -----
+let currentResult = null;
+
+
+// ===============================
+//  메서드 설명 토글
+// ===============================
+function toggleMethodExplain() {
+  const el = document.getElementById('methodExplain');
+  const chevron = document.getElementById('methodChevron');
+  el.classList.toggle('open');
+  chevron.style.transform = el.classList.contains('open') ? 'rotate(180deg)' : '';
+}
+
+
+// ===============================
+//  탭 전환
+// ===============================
+function switchTab(tabName) {
+  ['frameworks','action','summary'].forEach(t => {
+    document.getElementById('panel-' + t).classList.toggle('hidden', t !== tabName);
+    document.getElementById('tab-' + t).classList.toggle('active', t === tabName);
+  });
+}
+
+
+// ===============================
+//  제출 핸들러
+// ===============================
+async function handleSubmit() {
+  const painPoint = document.getElementById('painPoint').value.trim();
+  const solution = document.getElementById('solution').value.trim();
+  const targetCustomer = document.getElementById('targetCustomer').value.trim();
+
+  if (!painPoint || !solution || !targetCustomer) {
+    const btn = document.getElementById('submitBtn');
+    btn.style.animation = 'shake 0.4s ease';
+    setTimeout(() => btn.style.animation = '', 400);
+    alert('모든 필드를 입력해주세요. 빈칸은 추론 불가 사유입니다.');
+    return;
+  }
+
+  setLoading(true);
+
+  try {
+    const result = API_MODE === 'claude'
+      ? await callClaudeAPI(painPoint, solution, targetCustomer)
+      : await getMockResult(painPoint, solution, targetCustomer);
+
+    currentResult = result;
+    currentResult._input = { painPoint, solution, targetCustomer };
+    renderResult(result);
+  } catch (err) {
+    console.error(err);
+    alert('추론 중 오류: ' + err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+
+// ===============================
+//  Claude API 호출
+// ===============================
+async function callClaudeAPI(painPoint, solution, targetCustomer) {
+  const userMessage = `## 추론 대상 아이디어
+
+### 고객의 고통 (Pain Point)
+${painPoint}
+
+### 해결책 (Solution)
+${solution}
+
+### 타겟 고객 (Target Customer)
+${targetCustomer}
+
+위 아이디어를 5가지 프레임워크(Mom Test, TAM-SAM-SOM, Moat Analysis, Pretotyping, Lean Validation)로 분석하고 지정된 JSON 형식으로만 응답하세요.`;
+
+  // --- 옵션 A: 프론트 직접 호출 (개발 전용 ⚠️) ---
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': CLAUDE_API_KEY,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: 4096,
+      system: SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: userMessage }]
+    })
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(`API ${res.status}: ${err?.error?.message || 'Unknown'}`);
+  }
+
+  const data = await res.json();
+  const raw = data.content[0].text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+  return JSON.parse(raw);
+
+  // --- 옵션 B: 백엔드 프록시 (프로덕션 ✅) ---
+  /*
+  const res = await fetch('/api/reasoning', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ painPoint, solution, targetCustomer })
+  });
+  if (!res.ok) throw new Error('서버 오류');
+  return await res.json();
+  */
+}
+
+
+// ===============================
+//  Mock 데이터
+// ===============================
+async function getMockResult(pain, sol, target) {
+  await new Promise(r => setTimeout(r, 2500 + Math.random() * 1500));
+
+  const base = Math.min(78, 22 + pain.length / 3 + sol.length / 4);
+  const v = () => Math.floor(Math.random() * 18 - 9);
+  const clamp = (n) => Math.max(8, Math.min(95, Math.floor(n)));
+
+  const scores = {
+    mom: clamp(base + v() + 5),
+    tam: clamp(base + v() - 4),
+    moat: clamp(base + v() - 2),
+    preto: clamp(base + v() + 8),
+    lean: clamp(base + v() + 3),
+  };
+  const overall = clamp((scores.mom * 0.25 + scores.tam * 0.2 + scores.moat * 0.2 + scores.preto * 0.15 + scores.lean * 0.2));
+
+  return {
+    overall_score: overall,
+    verdict: "아이디어의 방향은 보이는데, 고객의 지갑까지의 거리가 아직 멀다. 가설을 세우지 말고, 증거를 가져와라.",
+    mom_test_score: scores.mom,
+    mom_test_comment: `Mom Test 관점에서 핵심 질문: "${target}"에게 "이 문제 때문에 지난 달에 얼마를 썼냐"고 물었을 때, 구체적 금액을 대답할 수 있는가? 현재 기술된 고통은 '불편함' 수준이지 '비용을 지불하는 고통'의 증거가 부족합니다. 기존에 이 문제를 해결하려고 시도한 경험이 있는 고객을 5명 이상 인터뷰하지 않았다면, 이건 추측에 불과합니다. 고객이 이미 쓰고 있는 대체재의 가격과 불만족 포인트를 정량적으로 파악하세요.`,
+    tam_score: scores.tam,
+    tam_comment: `TAM 추정부터 합시다. "${target}" 시장의 전체 규모를 Top-down과 Bottom-up 양쪽으로 계산하셨나요? SaaS 모델이라면 월 구독료 × 잠재 고객 수로 SAM을 잡아야 합니다. 현재 구조는 창업자가 직접 뛰어야 매출이 나는 구조로 보이는데, 이건 사업이 아니라 프리랜싱입니다. 자동화 레이어(API, 셀프서브)를 1년차에 반드시 구축해야 Unit Economics가 성립합니다. LTV/CAC 비율을 시뮬레이션해보세요.`,
+    moat_score: scores.moat,
+    moat_comment: `솔직히 방어막이 얇습니다. 현재 기술한 솔루션은 대기업 R&D팀이 분기 프로젝트로 복제 가능한 수준입니다. 네트워크 효과나 데이터 독점이 보이지 않습니다. 다만, 도메인 전문성(건축 + AI)의 교차점은 의미 있는 진입장벽이 될 수 있습니다. 이 교차점을 특허(KIPRIS 출원)로 구체화하고, 학습 데이터의 독점적 확보 전략을 세우세요. 속도가 유일한 해자라면, 내일 당장 런칭해야 합니다.`,
+    pretotype_score: scores.preto,
+    pretotype_comment: `Pretotyping 적합도는 높습니다. 'Fake Door' 전략을 추천합니다: 실제 서비스 없이 랜딩 페이지만 만들어 "지금 대기자 등록" 버튼의 클릭률을 측정하세요. 전환율 3% 이상이면 수요 검증 성공입니다. 혹은 'Mechanical Turk' 방식으로, AI가 아닌 사람이 뒤에서 수동 처리하면서 고객 경험만 자동화된 것처럼 보여줄 수도 있습니다. 핵심은 "제품 개발 전에 결제 의향을 확인하라"는 것입니다.`,
+    lean_score: scores.lean,
+    lean_comment: `MVP의 정의가 너무 넓습니다. 기능 10개를 만들 생각을 버리고, 딱 1개 — 고객이 "와, 이건 미쳤다"라고 말할 그 1개만 만드세요. Build-Measure-Learn 사이클을 2주 단위로 돌려야 합니다. PMF 도달 전까지는 매주 5명의 실사용자와 직접 대화하세요. NPS(추천 지수) 9~10점이 40% 이상이 되는 순간이 PMF입니다.`,
+    action_plan: `1단계 [Mom Test 적용 / 오늘]: "${target}" 중 실제 타겟 5명을 찾아 DM, 전화, 카페 글로 접촉하세요. 핵심 질문: "이 문제 때문에 지난 3개월간 어떤 시도를 했고, 얼마를 썼는가?" 답을 들으세요. 말하지 마세요.
+
+2단계 [Pretotyping - Fake Door / 내일]: Carrd.co(무료)로 원페이지 랜딩을 만드세요. 핵심 가치 한 줄 + "얼리액세스 신청" 이메일 폼. 완벽한 디자인 필요 없습니다. 30분 안에 완성하세요.
+
+3단계 [Pretotyping - 트래픽 테스트 / 48시간 내]: 랜딩 페이지를 타겟이 모인 커뮤니티 10곳(블라인드, 네이버 카페, 오픈카톡방, 레딧)에 뿌리세요. 광고비 0원. 측정 지표: 방문자 수, 이메일 등록률(3% 이상이면 합격).
+
+4단계 [Mechanical Turk / 1주 내]: 등록자 중 상위 관심자 3명에게 "베타 테스트" 명목으로 서비스를 제공하세요. 백엔드는 수동(사람이 직접 처리)이어도 됩니다. 고객 경험만 자동화된 것처럼 보이면 됩니다. 핵심: "기꺼이 결제하시겠습니까?" 직접 물어보세요.
+
+5단계 [Lean Validation / 2주 내]: 3명의 피드백을 바탕으로 MVP 스펙을 확정하세요. 기능 1개만. NPS 점수를 반드시 측정하세요. 9~10점 비율 40% 미만이면 피봇, 이상이면 스케일.`,
+    one_page_summary: `[문제] ${target}은(는) 현재 기술된 고통을 겪고 있으나, 시장에 만족스러운 해결책이 없는 상태입니다. [솔루션] 제안된 아이디어는 이 고통을 기술적으로 해소할 잠재력이 있으나, 자동화된 수익 구조와 방어막 설계가 미흡합니다. [시장] TAM 추정이 필요하며, Recurring Revenue 모델로의 전환이 핵심 과제입니다. [방어막] 현재 해자가 얇으므로, 데이터 독점 또는 특허를 통한 방어막 구축이 시급합니다. [다음 단계] 48시간 내 Fake Door 테스트로 수요를 정량적으로 검증한 후, Mechanical Turk 방식으로 첫 유료 고객 3명을 확보하세요.`
+  };
+}
+
+
+// ===============================
+//  결과 렌더링
+// ===============================
+function renderResult(data) {
+  document.getElementById('inputSection').classList.add('hidden');
+  const section = document.getElementById('resultSection');
+  section.classList.remove('hidden');
+
+  const score = data.overall_score;
+
+  // 스코어 링
+  animateNumber('scoreNumber', 0, score, 1600);
+  const circumference = 2 * Math.PI * 52; // ~326.73
+  const offset = circumference * (1 - score / 100);
+  const ringEl = document.getElementById('scoreRing');
+
+  let ringColor;
+  if (score < 30) ringColor = '#f43f5e';
+  else if (score < 50) ringColor = '#f97316';
+  else if (score < 70) ringColor = '#eab308';
+  else ringColor = '#34d399';
+
+  setTimeout(() => {
+    ringEl.style.stroke = ringColor;
+    ringEl.style.strokeDashoffset = offset;
+  }, 100);
+
+  // 게이지
+  const gf = document.getElementById('gaugeFill');
+  setTimeout(() => {
+    gf.style.background = `linear-gradient(90deg, ${ringColor}, ${ringColor}88)`;
+    gf.style.width = score + '%';
+  }, 100);
+  document.getElementById('gaugeLabel').textContent = score + '%';
+
+  // 판정 뱃지
+  const badge = document.getElementById('verdictBadge');
+  if (score < 30) { badge.textContent = '🔴 상업화 불가'; badge.style.cssText = 'background:rgba(244,63,94,0.12);color:#fda4af;'; }
+  else if (score < 50) { badge.textContent = '🟠 재설계 필요'; badge.style.cssText = 'background:rgba(249,115,22,0.12);color:#fdba74;'; }
+  else if (score < 70) { badge.textContent = '🟡 조건부 유망'; badge.style.cssText = 'background:rgba(234,179,8,0.12);color:#fde047;'; }
+  else { badge.textContent = '🟢 상업화 가능'; badge.style.cssText = 'background:rgba(52,211,153,0.12);color:#6ee7b7;'; }
+
+  document.getElementById('verdictText').textContent = data.verdict;
+
+  // 프레임워크 카드
+  const frameworks = [
+    { key: 'mom_test', el: 1, color: '#6366f1' },
+    { key: 'tam', el: 2, color: '#34d399' },
+    { key: 'moat', el: 3, color: '#f97316' },
+    { key: 'pretotype', el: 4, color: '#f43f5e' },
+    { key: 'lean', el: 5, color: '#a78bfa' },
+  ];
+
+  frameworks.forEach(fw => {
+    const s = data[fw.key + '_score'];
+    document.getElementById('fwScore' + fw.el).textContent = s + '점';
+    document.getElementById('fwComment' + fw.el).textContent = data[fw.key + '_comment'];
+    setTimeout(() => {
+      document.getElementById('fwGauge' + fw.el).style.width = s + '%';
+    }, 200 + fw.el * 150);
+  });
+
+  // 액션 플랜
+  const actionEl = document.getElementById('actionContent');
+  actionEl.innerHTML = data.action_plan.split('\n').filter(l => l.trim()).map(line => {
+    const match = line.match(/^(\d+단계)\s*\[([^\]]+)\]\s*[/:]?\s*(.*)/);
+    if (match) {
+      return `<div class="insight-block" style="background:rgba(255,255,255,0.02); border-color:rgba(255,255,255,0.06);">
+        <div class="pl-4">
+          <div class="flex items-center gap-2 mb-1.5">
+            <span class="text-xs font-black text-accent-light">${match[1]}</span>
+            <span class="tag" style="background:rgba(99,102,241,0.1); color:#818cf8; font-size:10px;">${match[2]}</span>
+          </div>
+          <p class="text-sm text-surface-300 leading-relaxed">${match[3]}</p>
+        </div>
+      </div>`;
+    }
+    return `<p class="text-sm text-surface-300 leading-relaxed">${line}</p>`;
+  }).join('');
+
+  // 원페이지 요약
+  document.getElementById('summaryPain').innerHTML = data.one_page_summary.replace(/\[([^\]]+)\]/g, '<br/><span class="font-bold text-accent-light">$1</span> ');
+
+  const scoreNames = ['Mom Test', 'TAM', 'Moat', 'Pretotype', 'Lean'];
+  const scoreColors = ['#6366f1','#34d399','#f97316','#f43f5e','#a78bfa'];
+  const scoreKeys = ['mom_test_score','tam_score','moat_score','pretotype_score','lean_score'];
+  document.getElementById('summaryScores').innerHTML = scoreKeys.map((k, i) =>
+    `<div class="text-center p-3 rounded-xl" style="background:rgba(255,255,255,0.03);">
+      <p class="text-lg font-black" style="color:${scoreColors[i]};">${data[k]}</p>
+      <p class="text-xs text-surface-500 mt-0.5">${scoreNames[i]}</p>
+    </div>`
+  ).join('');
+
+  document.getElementById('summaryConclusion').textContent = data.verdict;
+
+  // 탭 초기화
+  switchTab('frameworks');
+
+  setTimeout(() => section.scrollIntoView({ behavior:'smooth', block:'start' }), 200);
+}
+
+
+// ===============================
+//  유틸리티
+// ===============================
+function animateNumber(id, from, to, dur) {
+  const el = document.getElementById(id);
+  const start = performance.now();
+  function tick(now) {
+    const p = Math.min((now - start) / dur, 1);
+    const ease = 1 - Math.pow(2, -10 * p);
+    el.textContent = Math.floor(from + (to - from) * ease);
+    if (p < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function setLoading(on) {
+  document.getElementById('submitBtn').disabled = on;
+  document.getElementById('btnText').classList.toggle('hidden', on);
+  document.getElementById('btnLoading').classList.toggle('hidden', !on);
+}
+
+function resetForm() {
+  document.getElementById('resultSection').classList.add('hidden');
+  document.getElementById('inputSection').classList.remove('hidden');
+  ['painPoint','solution','targetCustomer'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('gaugeFill').style.width = '0%';
+  document.getElementById('scoreNumber').textContent = '0';
+  document.getElementById('scoreRing').style.strokeDashoffset = '326.73';
+  [1,2,3,4,5].forEach(i => document.getElementById('fwGauge' + i).style.width = '0%');
+  window.scrollTo({ top:0, behavior:'smooth' });
+}
+
+function exportResult() {
+  if (!currentResult) return;
+  const d = currentResult;
+  const text = `═══ 아이디어 상업화 추론 결과 ═══
+
+📊 종합 점수: ${d.overall_score}/100
+💬 판정: ${d.verdict}
+
+── Mom Test (${d.mom_test_score}점) ──
+${d.mom_test_comment}
+
+── TAM-SAM-SOM (${d.tam_score}점) ──
+${d.tam_comment}
+
+── Moat Analysis (${d.moat_score}점) ──
+${d.moat_comment}
+
+── Pretotyping (${d.pretotype_score}점) ──
+${d.pretotype_comment}
+
+── Lean Validation (${d.lean_score}점) ──
+${d.lean_comment}
+
+── 48시간 실행 계획 ──
+${d.action_plan}
+
+── 원페이지 요약 ──
+${d.one_page_summary}
+
+─────────────────
+Generated by 아이디어 상업화 추론모델 v2.0
+© Ten Trillion Holdings`;
+
+  navigator.clipboard.writeText(text).then(() => {
+    alert('클립보드에 복사되었습니다!');
+  }).catch(() => {
+    // 폴백: textarea 복사
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    alert('클립보드에 복사되었습니다!');
+  });
+}
+</script>
+</body>
+</html>
